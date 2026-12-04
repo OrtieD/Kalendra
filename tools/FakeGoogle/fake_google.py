@@ -7,8 +7,9 @@ import base64, hashlib, http.server, json, urllib.parse, urllib.request, itertoo
 
 RADICALE = "http://127.0.0.1:5232"
 CLIENT_ID, CLIENT_SECRET = "test-client.apps.googleusercontent.com", "GOCSPX-test"
-state = {"api": True, "access": None, "refresh": "refresh-1", "codes": {}, "n": itertools.count(1), "refreshes": 0}
+state = {"scope": True, "api": True, "access": None, "refresh": "refresh-1", "codes": {}, "n": itertools.count(1), "refreshes": 0}
 
+def SCOPE(): return "openid https://www.googleapis.com/auth/userinfo.email" + (" https://www.googleapis.com/auth/calendar" if state["scope"] else "")
 def b64(d): return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
 ID_TOKEN = b64({"alg": "none"}) + "." + b64({"email": "test@gmail.example"}) + ".sig"
 
@@ -75,6 +76,8 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/_expire": state["access"] = None; return self.send(200)
+        if self.path == "/_noscope": state["scope"] = False; return self.send(200)
+        if self.path == "/_fullscope": state["scope"] = True; return self.send(200)
         if self.path == "/_apioff": state["api"] = False; return self.send(200)
         if self.path == "/_apion": state["api"] = True; return self.send(200)
         if self.path == "/_revoke": state["refresh"] = None; state["access"] = None; return self.send(200)
@@ -89,12 +92,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 if ch is None or ch != ver: return self.send(400, json.dumps({"error": "invalid_grant"}).encode())
                 state["refresh"] = "refresh-%d" % next(state["n"])
                 state["access"] = "access-%d" % next(state["n"])
-                return self.send(200, json.dumps({"access_token": state["access"], "expires_in": 3599, "refresh_token": state["refresh"], "id_token": ID_TOKEN, "token_type": "Bearer"}).encode())
+                return self.send(200, json.dumps({"access_token": state["access"], "expires_in": 3599, "refresh_token": state["refresh"], "id_token": ID_TOKEN, "token_type": "Bearer", "scope": SCOPE()}).encode())
             if f.get("grant_type") == "refresh_token":
                 if f.get("refresh_token") != state["refresh"] or state["refresh"] is None:
                     return self.send(400, json.dumps({"error": "invalid_grant"}).encode())
                 state["access"] = "access-%d" % next(state["n"]); state["refreshes"] += 1
-                return self.send(200, json.dumps({"access_token": state["access"], "expires_in": 3599, "token_type": "Bearer"}).encode())
+                return self.send(200, json.dumps({"access_token": state["access"], "expires_in": 3599, "token_type": "Bearer", "scope": SCOPE()}).encode())
             return self.send(400, b'{"error":"unsupported_grant_type"}')
         return self.proxy()
 
@@ -102,6 +105,8 @@ class H(http.server.BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization", "")
         if state["access"] is None or auth != "Bearer " + state["access"]:
             return self.send(401, b"unauthorized", "text/plain", [("WWW-Authenticate", "Bearer")])
+        if not state["scope"]:
+            return self.send(403, b'<?xml version="1.0" encoding="UTF-8"?><errors xmlns="http://schemas.google.com/g/2005"><error><domain>GData</domain><code>insufficientPermissions</code><internalReason>Insufficient Permission</internalReason></error></errors>', "application/xml")
         n = int(self.headers.get("Content-Length", 0) or 0)
         body = self.rfile.read(n) if n else None
         req = urllib.request.Request(RADICALE + self.path, data=body, method=self.command)

@@ -46,7 +46,7 @@ Die legst du einmalig kostenlos in der Google Cloud Console an. Dauert etwa 10 M
 2. Client-ID und Clientschlüssel einfügen → **Im Browser anmelden**.
 3. Im Browser das Gmail-Konto wählen. Falls „Google hat diese App nicht überprüft“ erscheint:
    **Erweitert → Weiter zu Kalendra (unsicher)**. Das ist deine eigene App, das ist hier normal.
-4. Zugriff auf den Kalender erlauben → „Anmeldung erfolgreich“ → zurück zu Kalendra.
+4. Zugriff auf den Kalender erlauben: **alle Häkchen setzen** (Google zeigt sie einzeln an; ohne das Kalender-Häkchen meldet Kalendra „Kalendra darf nicht auf deine Google-Kalender zugreifen“) → „Anmeldung erfolgreich“ → zurück zu Kalendra.
 
 Die Google-Kalender erscheinen links unter **GOOGLE**. Rechtsklick auf ⟳ zeigt Konto,
 Sync-Protokoll, „Erneut anmelden“ und „Abmelden“.

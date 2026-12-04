@@ -63,10 +63,13 @@ public class CalDavClient
             catch (HttpRequestException ex) { SyncLog.Write($"{method} {url} → keine Verbindung: {ex.Message}"); throw new CalDavException("Keine Verbindung zu iCloud: " + ex.Message, 0); }
             catch (TaskCanceledException) { SyncLog.Write($"{method} {url} → Zeitüberschreitung"); throw new CalDavException("iCloud antwortet nicht (Zeitüberschreitung).", HttpStatusCode.RequestTimeout); }
             SyncLog.Write($"{method} {url} Depth={depth ?? "-"} → {(int)resp.StatusCode} {resp.ReasonPhrase} ({sw.ElapsedMilliseconds} ms)");
+            var errorBody = "";
             if (!resp.IsSuccessStatusCode && (int)resp.StatusCode is not (301 or 302 or 307 or 308))
             {
-                try { SyncLog.Write("   Antwort: " + SyncLog.Short(await resp.Content.ReadAsStringAsync())); } catch { }
+                try { errorBody = await resp.Content.ReadAsStringAsync(); SyncLog.Write("   Antwort: " + SyncLog.Short(errorBody)); } catch { }
             }
+            if (resp.StatusCode == HttpStatusCode.Forbidden && _auth.CanRefresh && IsMissingPermission(errorBody))
+                throw new CalDavException(GoogleOAuth.MissingCalendarPermission, HttpStatusCode.Unauthorized);
             if ((int)resp.StatusCode is 301 or 302 or 307 or 308 && resp.Headers.Location is { } loc)
             {
                 url = loc.IsAbsoluteUri ? loc : new Uri(url, loc);
@@ -88,6 +91,10 @@ public class CalDavClient
         }
         throw new CalDavException("Zu viele Weiterleitungen.", 0);
     }
+
+    /// <summary>Google: signed in, but the calendar permission was not granted (unticked on the consent screen or revoked).</summary>
+    static bool IsMissingPermission(string body) =>
+        body.Contains("insufficientPermissions", StringComparison.OrdinalIgnoreCase) || body.Contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || body.Contains("Insufficient Permission");
 
     async Task<(XDocument Doc, Uri Base)> PropfindAsync(Uri url, string depth, string props)
     {
