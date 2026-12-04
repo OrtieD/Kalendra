@@ -230,6 +230,17 @@ async Task GoogleTests(EventStore store, SyncService sync, string dir, string gU
     var g1 = Ics.Expand(gItem, new DateTime(2029, 12, 1), new DateTime(2030, 2, 1)).Single();
     Check(g1.MeetingUrl == "https://meet.google.com/xyz-abcd-efg" && g1.Notes == "Bitte pünktlich", $"Google-Meet erkannt, Notiz bereinigt: „{g1.Notes}“");
 
+    Console.WriteLine("P6. Kalender-Erlaubnis bei Google fehlt (Häkchen nicht gesetzt)");
+    await Control("/_noscope");
+    await sync.SyncAsync();
+    Check(sync.IsError && sync.Status.Contains("alle Häkchen"), "verständliche Meldung: " + sync.Status);
+    Check(sync.NeedsLogin(g!), "Google verlangt neue Anmeldung");
+    try { await sync.ConnectGoogleAsync("test-client.apps.googleusercontent.com", "GOCSPX-test", CancellationToken.None); Check(false, "Fehler erwartet"); }
+    catch (CalDavException ex) { Check(ex.Message.Contains("alle Häkchen"), "Anmeldung ohne Häkchen abgewiesen: " + ex.Message); }
+    await Control("/_fullscope");
+    await sync.ConnectGoogleAsync("test-client.apps.googleusercontent.com", "GOCSPX-test", CancellationToken.None);
+    Check(!sync.IsError && !sync.NeedsLogin(g!) && sync.Accounts.Count(a => a.Kind == AccountKind.Google) == 1, "mit allen Häkchen wieder ok: " + sync.Status);
+
     Console.WriteLine("Q. Zugangstoken abgelaufen → wird automatisch erneuert");
     await Control("/_expire");
     await sync.SyncAsync();

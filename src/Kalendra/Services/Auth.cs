@@ -22,7 +22,7 @@ public class BasicAuth : IAuth
     public bool CanRefresh => false;
 }
 
-public record GoogleTokens(string AccessToken, DateTime ExpiresUtc, string? RefreshToken, string? Email);
+public record GoogleTokens(string AccessToken, DateTime ExpiresUtc, string? RefreshToken, string? Email, string? Scope = null);
 
 /// <summary>OAuth access token for Google, renewed automatically with the stored refresh token.</summary>
 public class GoogleAuth : IAuth
@@ -57,6 +57,9 @@ public class GoogleAuth : IAuth
 public static class GoogleOAuth
 {
     public const string Scope = "openid email https://www.googleapis.com/auth/calendar";
+    const string CalendarScope = "https://www.googleapis.com/auth/calendar";
+    public const string MissingCalendarPermission =
+        "Kalendra darf nicht auf deine Google-Kalender zugreifen. Bitte erneut anmelden und im Browser alle Häkchen setzen, vor allem beim Kalender.";
     static string AuthUrl => Environment.GetEnvironmentVariable("KALENDRA_GOOGLE_AUTH_URL") ?? "https://accounts.google.com/o/oauth2/v2/auth";
     static string TokenUrl => Environment.GetEnvironmentVariable("KALENDRA_GOOGLE_TOKEN_URL") ?? "https://oauth2.googleapis.com/token";
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
@@ -109,6 +112,12 @@ public static class GoogleOAuth
                 ["grant_type"] = "authorization_code", ["code_verifier"] = verifier,
             });
             if (t.RefreshToken == null) throw new CalDavException("Google hat keinen dauerhaften Zugang erteilt. Bitte erneut versuchen.", HttpStatusCode.Unauthorized);
+            // Google lets the user untick single permissions on the consent screen
+            if (t.Scope != null && !t.Scope.Split(' ').Contains(CalendarScope))
+            {
+                SyncLog.Write("Google-Anmeldung ohne Kalender-Erlaubnis, erteilt: " + t.Scope);
+                throw new CalDavException(MissingCalendarPermission, HttpStatusCode.Unauthorized);
+            }
             SyncLog.Write("Google-Anmeldung erfolgreich: " + t.Email);
             return t;
         }
@@ -145,7 +154,8 @@ public static class GoogleOAuth
         var refresh = root.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
         string? email = null;
         if (root.TryGetProperty("id_token", out var idt) && idt.GetString() is { } jwt) email = EmailFromIdToken(jwt);
-        return new GoogleTokens(access, expires, refresh, email);
+        var scope = root.TryGetProperty("scope", out var sc) ? sc.GetString() : null;
+        return new GoogleTokens(access, expires, refresh, email, scope);
     }
 
     static string? EmailFromIdToken(string jwt)
